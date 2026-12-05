@@ -6,6 +6,10 @@ Chat para análise de documentos e diagnóstico financeiro e de gestão, com bas
 
 Fase 1 (teste): interface na Vercel, chamando um modelo gratuito de provedor, somente com documentos de teste ou fictícios.
 
+## Configuração do provedor
+
+A rota de chat aceita qualquer provedor com formato compatível com a OpenAI. Defina as variáveis `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` na Vercel. Exemplos estão em `.env.example`.
+
 Fase 2 (produção): backend e documentos em servidor próprio da Cáliber, sem envio de dados a provedores externos.
 
 ## Decisões

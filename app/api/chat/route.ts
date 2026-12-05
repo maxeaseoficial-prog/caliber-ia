@@ -8,10 +8,23 @@ type Msg = { role: 'user' | 'assistant'; content: string };
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
 
+// Configuração do provedor de IA. Qualquer provedor com formato compatível com a OpenAI funciona.
+// Variáveis: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL (ver .env.example).
+function getProviderConfig() {
+  const baseUrl = process.env.LLM_BASE_URL?.replace(/\/+$/, '');
+  const apiKey = process.env.LLM_API_KEY;
+  const model = process.env.LLM_MODEL;
+  if (!baseUrl || !apiKey || !model) return null;
+  return { baseUrl, apiKey, model };
+}
+
 export async function POST(req: Request) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: 'Chave do modelo não configurada no servidor.' }, { status: 500 });
+  const config = getProviderConfig();
+  if (!config) {
+    return NextResponse.json(
+      { error: 'Provedor de IA não configurado no servidor (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).' },
+      { status: 500 },
+    );
   }
 
   let body: { messages?: Msg[] };
@@ -42,23 +55,21 @@ export async function POST(req: Request) {
     knowledge,
   ].join('\n');
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const res = await fetch(`${config.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: `Bearer ${config.apiKey}`,
       'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://caliber-ia.vercel.app',
-      'X-Title': 'Caliber IA',
     },
     body: JSON.stringify({
-      model: process.env.OPENROUTER_MODEL || 'openrouter/free',
+      model: config.model,
       messages: [{ role: 'system', content: system }, ...messages],
     }),
   });
 
   if (!res.ok) {
     return NextResponse.json(
-      { error: `O modelo gratuito não respondeu (código ${res.status}). Tente novamente em instantes.` },
+      { error: `O provedor de IA não respondeu (código ${res.status}). Verifique a chave, o modelo e os limites do plano.` },
       { status: 502 },
     );
   }
@@ -66,7 +77,7 @@ export async function POST(req: Request) {
   const data = await res.json();
   const reply: string | undefined = data?.choices?.[0]?.message?.content;
   if (!reply) {
-    return NextResponse.json({ error: 'Resposta vazia do modelo.' }, { status: 502 });
+    return NextResponse.json({ error: 'Resposta vazia do provedor de IA.' }, { status: 502 });
   }
   return NextResponse.json({ reply });
 }
