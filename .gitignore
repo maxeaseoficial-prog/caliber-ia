@@ -1,0 +1,18 @@
+# Dependências e builds
+node_modules/
+.next/
+dist/
+build/
+
+# Variáveis de ambiente e chaves (nunca versionar)
+.env
+.env.*
+!.env.example
+
+# Arquivos locais e do sistema
+.DS_Store
+*.log
+
+# Documentos de clientes (nunca versionar)
+uploads/
+clientes/
