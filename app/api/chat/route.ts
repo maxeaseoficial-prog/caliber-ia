@@ -8,21 +8,39 @@ type Msg = { role: 'user' | 'assistant'; content: string };
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
 
-// Configuração do provedor de IA. Qualquer provedor com formato compatível com a OpenAI funciona.
-// Variáveis: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL (ver .env.example).
-function getProviderConfig() {
+type ProviderConfig = { baseUrl: string; apiKey: string; model: string };
+
+// Lista de provedores, tentados em ordem. Se um falhar (limite, erro ou chave inválida), o próximo é usado.
+// Formas de configurar:
+//  - LLM_PROVIDERS: JSON com uma lista de {"baseUrl","apiKey","model"} (recomendado, permite vários provedores)
+//  - ou LLM_BASE_URL, LLM_API_KEY e LLM_MODEL (um provedor só)
+function getProviders(): ProviderConfig[] {
+  const list: ProviderConfig[] = [];
+  const raw = process.env.LLM_PROVIDERS;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<ProviderConfig>[];
+      for (const p of parsed) {
+        if (p.baseUrl && p.apiKey && p.model) {
+          list.push({ baseUrl: p.baseUrl.replace(/\/+$/, ''), apiKey: p.apiKey, model: p.model });
+        }
+      }
+    } catch {
+      // JSON inválido: ignora e tenta a configuração simples abaixo
+    }
+  }
   const baseUrl = process.env.LLM_BASE_URL?.replace(/\/+$/, '');
   const apiKey = process.env.LLM_API_KEY;
   const model = process.env.LLM_MODEL;
-  if (!baseUrl || !apiKey || !model) return null;
-  return { baseUrl, apiKey, model };
+  if (baseUrl && apiKey && model) list.push({ baseUrl, apiKey, model });
+  return list;
 }
 
 export async function POST(req: Request) {
-  const config = getProviderConfig();
-  if (!config) {
+  const providers = getProviders();
+  if (providers.length === 0) {
     return NextResponse.json(
-      { error: 'Provedor de IA não configurado no servidor (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).' },
+      { error: 'Provedor de IA não configurado no servidor (LLM_PROVIDERS ou LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).' },
       { status: 500 },
     );
   }
@@ -55,29 +73,32 @@ export async function POST(req: Request) {
     knowledge,
   ].join('\n');
 
-  const res = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json',
+  const payload = (config: ProviderConfig) =>
+    JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, ...messages] });
+
+  let lastStatus = 0;
+  for (const config of providers) {
+    try {
+      const res = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+        body: payload(config),
+      });
+      lastStatus = res.status;
+      if (!res.ok) continue; // limite, erro ou chave inválida: tenta o próximo provedor
+
+      const data = await res.json();
+      const reply: string | undefined = data?.choices?.[0]?.message?.content;
+      if (reply) return NextResponse.json({ reply });
+    } catch {
+      // falha de rede: tenta o próximo provedor
+    }
+  }
+
+  return NextResponse.json(
+    {
+      error: `Nenhum provedor de IA respondeu${lastStatus ? ` (último código ${lastStatus})` : ''}. Verifique as chaves e os limites dos planos gratuitos.`,
     },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [{ role: 'system', content: system }, ...messages],
-    }),
-  });
-
-  if (!res.ok) {
-    return NextResponse.json(
-      { error: `O provedor de IA não respondeu (código ${res.status}). Verifique a chave, o modelo e os limites do plano.` },
-      { status: 502 },
-    );
-  }
-
-  const data = await res.json();
-  const reply: string | undefined = data?.choices?.[0]?.message?.content;
-  if (!reply) {
-    return NextResponse.json({ error: 'Resposta vazia do provedor de IA.' }, { status: 502 });
-  }
-  return NextResponse.json({ reply });
+    { status: 502 },
+  );
 }
