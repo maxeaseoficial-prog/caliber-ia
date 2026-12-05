@@ -1,8 +1,11 @@
 # Dependências e builds
 node_modules/
 .next/
+out/
 dist/
 build/
+next-env.d.ts
+*.tsbuildinfo
 
 # Variáveis de ambiente e chaves (nunca versionar)
 .env
